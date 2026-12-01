@@ -20,5 +20,8 @@ let () =
   let input = Common.read_lines Sys.argv.(1) int_of_string in
   let counts = count_ids input in
   let counts = List.map fst counts in
-  let answer = List.nth counts 0 * List.nth counts 1 * List.nth counts 2 in
-  print_endline ("Ids multiplied: " ^ (answer |> string_of_int))
+  let answer1 = List.nth counts 0 * List.nth counts 1 * List.nth counts 2 in
+  let n = List.length counts - 1 in
+  let answer2 = List.nth counts n * List.nth counts (n-1) * List.nth counts (n-2) in
+  print_endline ("Max Ids multiplied: " ^ (answer1 |> string_of_int));
+  print_endline ("Min Ids multiplied: " ^ (answer2 |> string_of_int))
