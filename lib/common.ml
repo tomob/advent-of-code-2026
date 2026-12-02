@@ -9,3 +9,6 @@ let read_lines path convert =
         | exception End_of_file -> List.rev acc
       in
       loop [])
+
+let read_full path =
+  In_channel.with_open_bin path In_channel.input_all |> String.trim
