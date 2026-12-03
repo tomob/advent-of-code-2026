@@ -23,13 +23,10 @@ let rank = function
 
 let distance_sorter c1 c2 = Int.compare (rank c1) (rank c2)
 
-let () =
-  if Array.length Sys.argv < 2 then
-    raise (Invalid_argument "Usage: day02 <input file>")
-  else
-    let program =
-      Common.read_full Sys.argv.(1) |> String.to_seq |> List.of_seq
-    in
-    let program_sorted = List.sort distance_sorter program in
-    Printf.printf "Distance: %d\n" (distance program waypoints);
-    Printf.printf "Distance (sorted): %d\n" (distance program_sorted waypoints)
+let day02 data_file =
+  let program = Common.read_full data_file |> String.to_seq |> List.of_seq in
+  let program_sorted = List.sort distance_sorter program in
+  Printf.printf "Distance: %d\n" (distance program waypoints);
+  Printf.printf "Distance (sorted): %d\n" (distance program_sorted waypoints)
+
+let () = Common.runner day02
