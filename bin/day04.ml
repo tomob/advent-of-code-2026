@@ -34,20 +34,45 @@ let shortest_instructions barcode =
   in
   loop ()
 
+(* Part 2 *)
+
+let split_by_mod n seq =
+  let buckets = Array.make n [] in
+  Seq.iteri
+    (fun i x ->
+      let r = i mod n in
+      buckets.(r) <- x :: buckets.(r))
+    seq;
+  Array.to_list (Array.map List.rev buckets)
+
+let unify l =
+  match List.find_opt (fun c -> c != '?') l with
+  | None -> (* only ? *) Some (List.hd all_colors)
+  | Some c ->
+      if List.for_all (fun c1 -> c1 = '?' || c1 = c) l then Some c else None
+
+let rec shortest_instructions2 ?(m = 1) barcode =
+  if m > Seq.length barcode then ""
+  else
+    let chars = split_by_mod m barcode |> List.map unify in
+    if List.for_all Option.is_some chars then
+      chars |> List.map Option.get |> List.to_seq |> String.of_seq
+    else shortest_instructions2 ~m:(m + 1) barcode
+
 let day04 path =
   let codes = Common.read_lines path (fun x -> String.to_seq x) in
+  (* part 1: *)
   let sum =
     List.fold_left
       (fun sum barcode ->
-        (* let start = Unix.gettimeofday () in *)
         let inst = shortest_instructions barcode in
-        (* let stop = Unix.gettimeofday () in *)
-        (* Printf.printf "Instructions length for %s: %s %d (took %fms)\n" *)
-        (*   (String.of_seq barcode) inst (String.length inst) *)
-        (*   (1000. *. (stop -. start)); *)
         sum + String.length inst)
       0 codes
   in
-  Printf.printf "Sum of instructions: %d\n" sum
+  Printf.printf "Sum of instructions: %d\n" sum;
+  (* part 2: *)
+  let single = codes |> List.to_seq |> Seq.concat in
+  let shortest = shortest_instructions2 single in
+  Printf.printf "Shortest: %d\n" (String.length shortest)
 
 let () = Common.runner day04
