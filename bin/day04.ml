@@ -11,26 +11,28 @@ let reproduces instructions barcode =
 let new_instructions instructions next =
   String.of_seq instructions ^ String.make 1 next |> String.to_seq
 
-let rec shortest_instructions ?(instructions = Seq.empty) barcode colors_left =
-  if reproduces instructions barcode then String.of_seq instructions
-  else
-    match colors_left with
-    | [] -> ""
-    | '?' :: rest ->
-        List.map
-          (fun next ->
-            shortest_instructions
-              ~instructions:(new_instructions instructions next)
-              barcode rest)
-          all_colors
-        |> List.filter (fun i -> not (String.is_empty i))
-        |> List.sort (fun ins1 ins2 ->
-            Int.compare (String.length ins1) (String.length ins2))
-        |> fun list -> List.nth_opt list 0 |> Option.value ~default:""
-    | next :: rest ->
-        shortest_instructions
-          ~instructions:(new_instructions instructions next)
-          barcode rest
+let shortest_instructions barcode =
+  let queue = Queue.create () in
+  Queue.add (Seq.empty, List.of_seq barcode) queue;
+  let rec loop () =
+    match Queue.take_opt queue with
+    | None -> ""
+    | Some (instructions, colors_left) ->
+        if reproduces instructions barcode then String.of_seq instructions
+        else begin
+          (match colors_left with
+          | [] -> ()
+          | '?' :: rest ->
+              List.iter
+                (fun next ->
+                  Queue.add (new_instructions instructions next, rest) queue)
+                all_colors
+          | next :: rest ->
+              Queue.add (new_instructions instructions next, rest) queue);
+          loop ()
+        end
+  in
+  loop ()
 
 let day04 path =
   let codes = Common.read_lines path (fun x -> String.to_seq x) in
@@ -38,7 +40,7 @@ let day04 path =
     List.fold_left
       (fun sum barcode ->
         (* let start = Unix.gettimeofday () in *)
-        let inst = shortest_instructions barcode (List.of_seq barcode) in
+        let inst = shortest_instructions barcode in
         (* let stop = Unix.gettimeofday () in *)
         (* Printf.printf "Instructions length for %s: %s %d (took %fms)\n" *)
         (*   (String.of_seq barcode) inst (String.length inst) *)
