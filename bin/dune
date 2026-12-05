@@ -16,4 +16,9 @@
 (executable
  (public_name day04)
  (name day04)
- (libraries aoc_2026 unix))
+ (libraries aoc_2026))
+
+(executable
+ (public_name day05)
+ (name day05)
+ (libraries aoc_2026 str))
