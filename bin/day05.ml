@@ -66,15 +66,45 @@ let backspace display =
   if String.length display = 1 then "0"
   else String.sub display 0 (String.length display - 1)
 
+let execute_one display = function
+  | Append n -> append display n
+  | Multiply n -> multiply display n
+  | Divide n -> divide display n
+  | Replace (a, b) -> replace display a b
+  | Oct -> oct display
+  | Bksp -> backspace display
+
 let rec execute display program =
   match program with
   | [] -> Int32.of_string display
-  | Append n :: rest -> execute (append display n) rest
-  | Multiply n :: rest -> execute (multiply display n) rest
-  | Divide n :: rest -> execute (divide display n) rest
-  | Replace (a, b) :: rest -> execute (replace display a b) rest
-  | Oct :: rest -> execute (oct display) rest
-  | Bksp :: rest -> execute (backspace display) rest
+  | instruction :: rest -> execute (execute_one display instruction) rest
+
+(* Part 2 *)
+module StringSet = Set.Make (String)
+
+let find_all_numbers instruction_set =
+  let all = ref StringSet.empty in
+  let candidates = Queue.create () in
+  Queue.add "0" candidates;
+  let rec loop () =
+    match Queue.take_opt candidates with
+    | None -> StringSet.to_seq !all |> Seq.map Int32.of_string
+    | Some candidate ->
+        if StringSet.mem candidate !all then loop ()
+        else begin
+          all := StringSet.add candidate !all;
+          List.iter
+            (fun ins ->
+              let new_candidate = execute_one candidate ins in
+              if String.length new_candidate <= 4 then
+                Queue.add new_candidate candidates)
+            instruction_set;
+          loop ()
+        end
+  in
+  loop ()
+
+(* Runner *)
 
 let day05 file =
   let instruction_set =
@@ -86,6 +116,12 @@ let day05 file =
     |> List.sort_uniq Int32.compare
     |> List.fold_left Int32.add 0l
   in
-  Printf.printf "Sum of all numbers: %ld\n" sum
+  Printf.printf "Sum of all numbers: %ld\n" sum;
+
+  (* part 2 *)
+  let sum_all =
+    find_all_numbers instruction_set |> Seq.fold_left Int32.add 0l
+  in
+  Printf.printf "All available numbers: %ld\n" sum_all
 
 let () = Common.runner day05
