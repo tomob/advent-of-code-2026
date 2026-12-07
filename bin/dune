@@ -27,3 +27,8 @@
  (public_name day06)
  (name day06)
  (libraries aoc_2026))
+
+(executable
+ (public_name day07)
+ (name day07)
+ (libraries aoc_2026 str))
