@@ -70,82 +70,57 @@ let score_board board =
 let board_size board = (Array.length board.(0), Array.length board)
 let copy_board = Array.map Array.copy
 
-let can_connect_up board x y =
-  if y = 0 then false
-  else
-    match board.board.(y - 1).(x) with
-    | Damaged _ | Trace TopDown | Trace DownLeft | Trace DownRight -> true
-    | _ -> false
+type side = Up | Down | Left | Right
 
-let can_connect_down board x y =
-  if y = board.max_y - 1 then false
-  else
-    match board.board.(y + 1).(x) with
-    | Damaged _ | Trace TopDown | Trace TopLeft | Trace TopRight -> true
-    | _ -> false
+let all_sides = [ Up; Down; Left; Right ]
 
-let can_connect_right board x y =
-  if x = board.max_x - 1 then false
-  else
-    match board.board.(y).(x + 1) with
-    | Damaged _ | Trace LeftRight | Trace TopLeft | Trace DownLeft -> true
-    | _ -> false
+let opposite = function
+  | Up -> Down
+  | Down -> Up
+  | Left -> Right
+  | Right -> Left
 
-let can_connect_left board x y =
-  if x = 0 then false
-  else
-    match board.board.(y).(x - 1) with
-    | Damaged _ | Trace LeftRight | Trace TopRight | Trace DownRight -> true
-    | _ -> false
+let open_sides_of_direction = function
+  | TopDown -> [ Up; Down ]
+  | LeftRight -> [ Left; Right ]
+  | DownLeft -> [ Down; Left ]
+  | DownRight -> [ Down; Right ]
+  | TopLeft -> [ Up; Left ]
+  | TopRight -> [ Up; Right ]
 
-let blocks_up board x y =
-  if y = 0 then false
-  else
-    match board.board.(y - 1).(x) with
-    | Trace TopDown | Trace DownLeft | Trace DownRight -> true
-    | _ -> false
+let closed_sides_of_direction = function
+  | TopDown -> [ Left; Right ]
+  | LeftRight -> [ Up; Down ]
+  | DownLeft -> [ Up; Right ]
+  | DownRight -> [ Up; Left ]
+  | TopLeft -> [ Down; Right ]
+  | TopRight -> [ Down; Left ]
 
-let blocks_down board x y =
-  if y = board.max_y - 1 then false
-  else
-    match board.board.(y + 1).(x) with
-    | Trace TopDown | Trace TopLeft | Trace TopRight -> true
-    | _ -> false
+let neighbor board x y = function
+  | Up -> if y = 0 then None else Some board.board.(y - 1).(x)
+  | Down -> if y = board.max_y - 1 then None else Some board.board.(y + 1).(x)
+  | Left -> if x = 0 then None else Some board.board.(y).(x - 1)
+  | Right -> if x = board.max_x - 1 then None else Some board.board.(y).(x + 1)
 
-let blocks_right board x y =
-  if x = board.max_x - 1 then false
-  else
-    match board.board.(y).(x + 1) with
-    | Trace LeftRight | Trace TopLeft | Trace DownLeft -> true
-    | _ -> false
+let blocked_side board x y side =
+  match neighbor board x y side with
+  | Some (Trace d) -> List.mem (opposite side) (open_sides_of_direction d)
+  | _ -> false
 
-let blocks_left board x y =
-  if x = 0 then false
-  else
-    match board.board.(y).(x - 1) with
-    | Trace LeftRight | Trace TopRight | Trace DownRight -> true
-    | _ -> false
+let can_connect_side board x y side =
+  match neighbor board x y side with
+  | Some (Damaged _) -> true
+  | Some (Trace d) -> List.mem (opposite side) (open_sides_of_direction d)
+  | _ -> false
+
+let can_connect board x y direction =
+  List.for_all (can_connect_side board x y) (open_sides_of_direction direction)
 
 let blocks board x y direction =
-  match direction with
-  | TopDown -> blocks_left board x y || blocks_right board x y
-  | LeftRight -> blocks_up board x y || blocks_down board x y
-  | DownLeft -> blocks_up board x y || blocks_right board x y
-  | DownRight -> blocks_up board x y || blocks_left board x y
-  | TopLeft -> blocks_down board x y || blocks_right board x y
-  | TopRight -> blocks_down board x y || blocks_left board x y
-
-let connects board x y direction =
-  match direction with
-  | TopDown -> can_connect_up board x y && can_connect_down board x y
-  | LeftRight -> can_connect_left board x y && can_connect_right board x y
-  | DownLeft -> can_connect_down board x y && can_connect_left board x y
-  | DownRight -> can_connect_down board x y && can_connect_right board x y
-  | TopLeft -> can_connect_up board x y && can_connect_left board x y
-  | TopRight -> can_connect_up board x y && can_connect_right board x y
+  List.exists (blocked_side board x y) (closed_sides_of_direction direction)
 
 let is_possible board x y direction =
-  if connects board x y direction && not (blocks board x y direction) then
+  if can_connect board x y direction && not (blocks board x y direction) then
     Some direction
   else None
 
