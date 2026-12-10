@@ -23,12 +23,15 @@ type map = {
   robots : (int * int) list;
   shelters : (int * int) list;
   dsu : dsu_item array;
+  bfs_distances : int array array;
 }
 
 let grid_size map = (Array.length map.(0), Array.length map)
 
 let empty_dsu max_x max_y =
   Array.init (max_y * max_x) (fun i -> { parent = i; size = 1 })
+
+let empty_bfs_distances max_x max_y = Array.make_matrix max_y max_x (-1)
 
 let rec dsu_find dsu i =
   if dsu.(i).parent = i then i else dsu_find dsu dsu.(i).parent
@@ -78,35 +81,10 @@ let mapi_flatten_filter fn list =
     list
   |> List.flatten |> List.filter Option.is_some |> List.map Option.get
 
-let build_map lines =
-  let parsed_lines =
-    List.map (fun line -> String.to_seq line |> Seq.map tile'_of_string) lines
-  in
-  let robots =
-    mapi_flatten_filter
-      (fun tile -> match tile with PathRobot -> true | _ -> false)
-      parsed_lines
-  in
-  let shelters =
-    mapi_flatten_filter
-      (fun tile -> match tile with PathShelter -> true | _ -> false)
-      parsed_lines
-  in
-  let grid =
-    List.map (fun line -> Seq.map tile_of_tile' line) parsed_lines
-    |> List.map Array.of_seq |> Array.of_list
-  in
-  let max_x, max_y = grid_size grid in
-  let map =
-    { grid; max_x; max_y; robots; shelters; dsu = empty_dsu max_x max_y }
-  in
-  init_dsu map;
-  map
-
 let build_path parents start target =
   let path = ref [] in
   let rec loop x =
-    if x = start then x :: !path
+    if x = start then !path
     else begin
       path := x :: !path;
       loop (Hashtbl.find parents x)
@@ -142,6 +120,204 @@ let bfs map start target =
   in
   loop ()
 
+(* part 2 *)
+
+let init_bfs_distances map =
+  Array.iteri
+    (fun y row ->
+      Array.iteri
+        (fun x tile ->
+          match tile with
+          | Path ->
+              let a = (y * map.max_x) + x in
+              let index = dsu_find map.dsu a in
+              let shelter =
+                List.find
+                  (fun (sx, sy) ->
+                    let b = (sy * map.max_x) + sx in
+                    index = dsu_find map.dsu b)
+                  map.shelters
+              in
+              map.bfs_distances.(y).(x) <- List.length (bfs map (x, y) shelter)
+          | _ -> ())
+        row)
+    map.grid
+
+let char_of_int i = Char.chr (Char.code 'A' + i)
+
+type move = Up | Down | Left | Right | None
+
+let calculate_move (x1, y1) (x2, y2) =
+  match (x1, y1, x2, y2) with
+  | x1, y1, x2, y2 when x2 = x1 + 1 && y2 = y1 -> Right
+  | x1, y1, x2, y2 when x2 = x1 - 1 && y2 = y1 -> Left
+  | x1, y1, x2, y2 when x2 = x1 && y2 = y1 + 1 -> Down
+  | x1, y1, x2, y2 when x2 = x1 && y2 = y1 - 1 -> Up
+  | x1, y1, x2, y2 when x2 = x1 && y2 = y1 -> None
+  | _ -> failwith "Invalid move"
+
+let apply_move map move (x, y) =
+  let nx, ny =
+    match move with
+    | Up -> (x, y - 1)
+    | Down -> (x, y + 1)
+    | Left -> (x - 1, y)
+    | Right -> (x + 1, y)
+    | None -> (x, y)
+  in
+  if map.grid.(ny).(nx) == Path then (nx, ny) else (x, y)
+
+let string_of_move = function
+  | Up -> "U"
+  | Down -> "D"
+  | Left -> "L"
+  | Right -> "R"
+  | None -> "N"
+
+let char_of_move = function
+  | Up -> 'U'
+  | Down -> 'D'
+  | Left -> 'L'
+  | Right -> 'R'
+  | None -> 'N'
+
+let next_moves map points targets =
+  List.map2
+    (fun s t ->
+      let path = bfs map s t in
+      if List.is_empty path then None
+      else
+        let point = List.hd path in
+        calculate_move s point)
+    points targets
+  |> List.filter (fun m -> match m with None -> false | _ -> true)
+
+let multibfs map pairs =
+  let targets = List.map snd pairs in
+  let visited = Hashtbl.create 32 in
+  let q = Queue.create () in
+  Queue.add (List.map fst pairs, []) q;
+  Hashtbl.add visited (List.map fst pairs) ();
+  let rec loop () =
+    match Queue.take_opt q with
+    | None -> failwith "Can't find paths"
+    | Some (points, path) ->
+        if points = targets then List.rev path
+        else begin
+          List.iter
+            (fun move ->
+              let new_points =
+                List.map (fun p -> apply_move map move p) points
+              in
+              if not (Hashtbl.mem visited new_points) then begin
+                Hashtbl.add visited new_points ();
+                Queue.add (new_points, move :: path) q
+              end)
+            [ Up; Down; Left; Right ];
+          loop ()
+        end
+  in
+  loop ()
+
+let h map points =
+  let dists = List.map (fun (x, y) -> map.bfs_distances.(y).(x)) points in
+  List.fold_left
+    (fun acc d -> if acc > d then acc else d)
+    (List.hd dists) (List.tl dists)
+
+module StateSet = Set.Make (struct
+  type t = (int * int) list
+
+  let compare = compare
+end)
+
+type ida_result = Found of move list | Exceeded of int
+
+let ida_star map pairs =
+  let starts = List.map fst pairs in
+  let targets = List.map snd pairs in
+
+  let rec search points moves visited g bound =
+    let f = g + h map points in
+    if f > bound then Exceeded f
+    else if points = targets then Found (List.rev moves)
+    else begin
+      let children =
+        [ Up; Down; Left; Right ]
+        |> List.filter_map (fun m ->
+            let np = List.map (apply_move map m) points in
+            if StateSet.mem np visited then None else Some (m, np, h map np))
+        |> List.sort (fun (_, _, h1) (_, _, h2) -> compare h1 h2)
+      in
+      let rec try_children = function
+        | [] -> Exceeded max_int
+        | (m, np, _) :: rest -> (
+            match
+              search np (m :: moves) (StateSet.add np visited) (g + 1) bound
+            with
+            | Found _ as r -> r
+            | Exceeded fm -> (
+                match try_children rest with
+                | Exceeded rm -> Exceeded (min fm rm)
+                | Found _ as r -> r))
+      in
+      try_children children
+    end
+  in
+
+  let rec loop bound =
+    match search starts [] (StateSet.singleton starts) 0 bound with
+    | Found path -> path
+    | Exceeded new_bound ->
+        if new_bound = max_int then failwith "Can't find paths"
+        else loop (max (bound + 1) new_bound)
+  in
+  loop (h map starts)
+
+(* let ida_star map pairs = *)
+(*   let targets = List.map snd pairs in *)
+(*   let starts = List.map fst pairs in *)
+(*   let bound = ref (h map starts) in *)
+(*   let path = ref [ starts ] in *)
+(**)
+(*   let rec search path g bound = *)
+(*     if targets = List.hd !path then Option.None *)
+(*     else *)
+(*       let points = List.hd !path in *)
+(*       let f = g + h map points in *)
+(*       if f > bound then Some f *)
+(*       else *)
+(*         let min = ref max_int in *)
+(*         let rec try_moves moves = *)
+(*           match moves with *)
+(*           | [] -> Some !min *)
+(*           | m :: rest -> *)
+(*               let new_points = List.map (apply_move map m) points in *)
+(*               if List.mem new_points !path then try_moves rest *)
+(*               else begin *)
+(*                 path := new_points :: !path; *)
+(*                 match search path (g + 1) bound with *)
+(*                 | None -> None *)
+(*                 | Some new_min -> begin *)
+(*                     if new_min < !min then min := new_min; *)
+(*                     path := List.tl !path; *)
+(*                     try_moves rest *)
+(*                   end *)
+(*               end *)
+(*         in *)
+(*         try_moves [ Up; Down; Left; Right ] *)
+(*   in *)
+(**)
+(*   let rec loop () = *)
+(*     let t = search path 0 !bound in *)
+(*     match t with *)
+(*     | None -> List.rev !path *)
+(*     | Some new_bound -> *)
+(*         bound := new_bound; *)
+(*         loop () *)
+(*   in *)
+(*   loop () *)
+
 (** Maps consists of distint areas. Select shelter in the same area as the
     robot, using DSU *)
 let shelter_for_robot map (rx, ry) =
@@ -159,10 +335,76 @@ let find_path map robot =
 
 let count_map map =
   let paths = List.map (fun robot -> find_path map robot) map.robots in
-  List.fold_left (fun acc path -> acc + List.length path - 1) 0 paths
+  List.fold_left (fun acc path -> acc + List.length path) 0 paths
 
 let solve_maps maps =
   List.map count_map maps |> List.fold_left (fun acc mv -> acc * mv) 1
+
+let find_multipath map =
+  let pairs = List.map2 (fun r s -> (r, s)) map.robots map.shelters in
+  multibfs map pairs
+
+let find_ida map =
+  let pairs = List.map2 (fun r s -> (r, s)) map.robots map.shelters in
+  let path = ida_star map pairs in
+  Printf.printf "Path length (ida*): %d %s" (List.length path)
+    (List.map char_of_move path |> List.to_seq |> String.of_seq);
+  print_endline "";
+  path
+
+let solve_multimaps maps =
+  List.map find_multipath maps
+  |> List.fold_left
+       (fun acc mv ->
+         Printf.printf "Path length: %d %s\n" (List.length mv)
+           (List.map char_of_move mv |> List.to_seq |> String.of_seq);
+         acc * List.length mv)
+       1
+
+let solve_multimaps_ida maps =
+  List.map find_ida maps
+  |> List.fold_left
+       (fun acc mv ->
+         Printf.printf "Path length (ida*): %d %s\n" (List.length mv)
+           (List.map char_of_move mv |> List.to_seq |> String.of_seq);
+         acc * List.length mv)
+       1
+
+(***********)
+
+let build_map lines =
+  let parsed_lines =
+    List.map (fun line -> String.to_seq line |> Seq.map tile'_of_string) lines
+  in
+  let robots =
+    mapi_flatten_filter
+      (fun tile -> match tile with PathRobot -> true | _ -> false)
+      parsed_lines
+  in
+  let shelters =
+    mapi_flatten_filter
+      (fun tile -> match tile with PathShelter -> true | _ -> false)
+      parsed_lines
+  in
+  let grid =
+    List.map (fun line -> Seq.map tile_of_tile' line) parsed_lines
+    |> List.map Array.of_seq |> Array.of_list
+  in
+  let max_x, max_y = grid_size grid in
+  let map =
+    {
+      grid;
+      max_x;
+      max_y;
+      robots;
+      shelters;
+      dsu = empty_dsu max_x max_y;
+      bfs_distances = empty_bfs_distances max_x max_y;
+    }
+  in
+  init_dsu map;
+  init_bfs_distances map;
+  map
 
 let read_maps lines =
   List.fold_left
@@ -178,6 +420,10 @@ let read_maps lines =
 let day10 path =
   let maps = read_maps (Common.read_lines path (fun line -> line)) in
   Printf.printf "Map value: %d\n" (solve_maps maps);
+
+  (* part 2 *)
+  (* Printf.printf "Multimap value: %d\n" (solve_multimaps maps); *)
+  Printf.printf "Multimap value: %d\n" (solve_multimaps_ida maps);
   ()
 
 let () = Common.runner day10
