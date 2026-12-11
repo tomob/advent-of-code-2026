@@ -55,6 +55,134 @@ let run_instruction acc ins =
   | MinusIf (Lesser, t, v) when acc < t -> v - acc
   | _ -> acc
 
+module Range = struct
+  type t = int * int
+
+  let compare = Stdlib.compare
+  let create lo hi = (lo, hi)
+  let below t (lo, hi) = t < lo
+  let above t (lo, hi) = t > hi
+  let mem t (lo, hi) = t >= lo && t <= hi
+  let lo = fst
+  let hi = snd
+  let invalid = (0, -1)
+
+  (**)
+  let move v (lo, hi) = (lo - v, hi - v)
+  let move_flip v (lo, hi) = (v - hi, v - lo)
+  let size (lo, hi) = hi - lo + 1
+  let to_string (lo, hi) = Printf.sprintf "[%d..%d]" lo hi
+end
+
+module RangeSet = struct
+  module RS = Set.Make (Range)
+
+  type t = RS.t
+
+  let normalize_list rangelist =
+    rangelist
+    |> List.filter (fun (lo, hi) -> lo <= hi)
+    |> List.sort compare
+    |> List.fold_left
+         (fun acc (lo, hi) ->
+           (* merge overlapping or touching ranges *)
+           match acc with
+           | (l, h) :: rest when lo <= h + 1 -> (l, max h hi) :: rest
+           | _ -> (lo, hi) :: acc)
+         []
+    |> RS.of_list
+
+  let normalize rangeset = rangeset |> RS.to_list |> normalize_list
+  let create () = RS.empty
+  let map = RS.map
+  let to_list = RS.to_list
+  let of_list = normalize_list
+  let singleton = RS.singleton
+  let count range = RS.fold (fun range acc -> acc + Range.size range) range 0
+
+  let to_string rs =
+    Printf.sprintf "%s"
+      (RS.to_list rs |> List.map Range.to_string
+      |> List.fold_left (fun acc s -> acc ^ " " ^ s) "")
+end
+
+let rec rev_run program rangeset =
+  match program with
+  | [] -> rangeset
+  | ins :: rest -> begin
+      match ins with
+      | Plus v ->
+          RangeSet.map (fun r -> Range.move v r) rangeset
+          |> RangeSet.normalize |> rev_run rest
+      | Minus v ->
+          RangeSet.map (fun r -> Range.move_flip v r) rangeset
+          |> RangeSet.normalize |> rev_run rest
+      | PlusIf (Greater, t, v) ->
+          RangeSet.to_list rangeset
+          |> List.concat_map (fun range ->
+              let a = Range.move v range in
+              let b = range in
+              [
+                (match a with
+                | r when Range.mem t r -> (t + 1, Range.hi r)
+                | r when Range.below t r -> r
+                | _ -> Range.invalid);
+                (match b with
+                | r when Range.mem t r -> (Range.lo r, t)
+                | r when Range.below t r -> Range.invalid
+                | r -> r);
+              ])
+          |> RangeSet.of_list |> rev_run rest
+      | PlusIf (Lesser, t, v) ->
+          RangeSet.to_list rangeset
+          |> List.concat_map (fun range ->
+              let a = Range.move v range in
+              let b = range in
+              [
+                (match a with
+                | r when Range.mem t r -> (Range.lo r, t - 1)
+                | r when Range.above t r -> r
+                | r -> Range.invalid);
+                (match b with
+                | r when Range.mem t r -> (t, Range.hi r)
+                | r when Range.above t r -> Range.invalid
+                | r -> r);
+              ])
+          |> RangeSet.of_list |> rev_run rest
+      | MinusIf (Greater, t, v) ->
+          RangeSet.to_list rangeset
+          |> List.concat_map (fun range ->
+              let a = Range.move_flip v range in
+              let b = range in
+              [
+                (match a with
+                | r when Range.mem t r -> (t + 1, Range.hi r)
+                | r when Range.below t r -> r
+                | r -> Range.invalid);
+                (match b with
+                | r when Range.mem t r -> (Range.lo r, t)
+                | r when Range.below t r -> Range.invalid
+                | r -> r);
+              ])
+          |> RangeSet.of_list |> rev_run rest
+      | MinusIf (Lesser, t, v) ->
+          RangeSet.to_list rangeset
+          |> List.concat_map (fun range ->
+              let a = Range.move_flip v range in
+              let b = range in
+              [
+                (match a with
+                | r when Range.mem t r -> (Range.lo r, t - 1)
+                | r when Range.above t r -> r
+                | r -> Range.invalid);
+                (match b with
+                | r when Range.mem t r -> (t, Range.hi r)
+                | r when Range.above t r -> Range.invalid
+                | r -> r);
+              ])
+          |> RangeSet.of_list |> rev_run rest
+    end
+
 let run program start_acc =
   List.fold_left (fun acc -> run_instruction acc) start_acc program
 
@@ -62,6 +190,14 @@ let day11 path =
   let instructions = Common.read_lines path instruction_of_string in
   let id = run instructions 2026 in
   Printf.printf "Shelf id: %d\n" id;
+
+  (* part 2 *)
+  let ids =
+    rev_run (List.rev instructions)
+      (RangeSet.singleton (Range.create 2026 2026))
+  in
+  Printf.printf "Number of location ids: %d" (RangeSet.count ids);
+  print_endline "";
   ()
 
 let () = Common.runner day11
